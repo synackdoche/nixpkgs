@@ -74,7 +74,8 @@ let
     alerting = {
       inherit (cfg) alertmanagers;
     };
-  };
+  }
+  // (filterValidPrometheus cfg.extraConfig);
 
   prometheusYml =
     let
@@ -1812,6 +1813,15 @@ in
       description = ''
         Parameters of the endpoints to query from.
         See [the official documentation](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#remote_read) for more information.
+      '';
+    };
+
+    extraConfig = mkOption {
+      type = types.attrs;
+      default = { };
+      description = ''
+        Additional configuration sections to add to the Prometheus configuration.
+        The keys and values of this attribute set are directly translated to YAML.
       '';
     };
 
