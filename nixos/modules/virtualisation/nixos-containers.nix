@@ -72,14 +72,6 @@ let
         if [[ -n "''${LOCAL_ADDRESS6-}" ]]; then
           ip -6 addr add $LOCAL_ADDRESS6 dev eth0
         fi
-        if [[ -n "''${HOST_ADDRESS-}" ]]; then
-          ip route add $HOST_ADDRESS dev eth0
-          ip route add default via $HOST_ADDRESS
-        fi
-        if [[ -n "''${HOST_ADDRESS6-}" ]]; then
-          ip -6 route add $HOST_ADDRESS6 dev eth0
-          ip -6 route add default via $HOST_ADDRESS6
-        fi
       fi
 
       ${concatStringsSep "\n" (mapAttrsToList renderExtraVeth cfg.extraVeths)}
@@ -612,16 +604,33 @@ in
                                 boot.isNspawnContainer = true;
                                 networking.hostName = mkDefault name;
                                 networking.useDHCP = false;
-                                networking.interfaces = lib.mkIf config.privateNetwork (
-                                  lib.mkMerge [
-                                    (lib.mkIf (config.localAddress != null) {
-                                      eth0.ipv4.addresses = [ (ipFromString config.localAddress 32) ];
-                                    })
-                                    (lib.mkIf (config.localAddress6 != null) {
-                                      eth0.ipv6.addresses = [ (ipFromString config.localAddress6 128) ];
-                                    })
-                                  ]
-                                );
+                                networking = {
+                                  defaultGateway = mkIf (config.hostAddress != null) (mkDefault {
+                                    address = config.hostAddress;
+                                    interface = "eth0";
+                                  });
+                                  defaultGateway6 = mkIf (config.hostAddress6 != null) (mkDefault {
+                                    address = config.hostAddress6;
+                                    interface = "eth0";
+                                  });
+
+                                  interfaces = lib.mkIf config.privateNetwork (
+                                    lib.mkMerge [
+                                      (lib.mkIf (config.localAddress != null) {
+                                        eth0.ipv4.addresses = [ (ipFromString config.localAddress 32) ];
+                                      })
+                                      (lib.mkIf (config.hostAddress != null) {
+                                        eth0.ipv4.routes = [ (ipFromString config.hostAddress 32) ];
+                                      })
+                                      (lib.mkIf (config.localAddress6 != null) {
+                                        eth0.ipv6.addresses = [ (ipFromString config.localAddress6 128) ];
+                                      })
+                                      (lib.mkIf (config.hostAddress6 != null) {
+                                        eth0.ipv6.routes = [ (ipFromString config.hostAddress6 128) ];
+                                      })
+                                    ]
+                                  );
+                                };
                                 assertions = [
                                   {
                                     assertion =
@@ -1253,6 +1262,28 @@ in
           "tap"
           "tun"
         ];
+
+        # Prevent the use of an overlayfs as it cannot be mounted inside the
+        # container with the required idmap option for private user namespaces
+        # See https://github.com/NixOS/nixpkgs/issues/451167
+        # See https://github.com/systemd/systemd/issues/25886
+        virtualisation.vmVariant.virtualisation =
+          let
+            privateUserNamespaces = (
+              builtins.any (
+                container:
+                !(builtins.elem container.privateUsers [
+                  0
+                  "no"
+                  "identity"
+                ])
+              ) (builtins.attrValues config.containers)
+            );
+          in
+          lib.mkIf privateUserNamespaces {
+            writableStore = false;
+            useNixStoreImage = true;
+          };
       }
     ))
   ];
