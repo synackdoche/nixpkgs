@@ -611,6 +611,11 @@ in
               Ignored when using VirtFS (9P) (the default on non-Linux hosts).
             '';
           };
+          options.virtfsExtraOpts = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            description = "Extra options to be passed to virtfs flag.";
+          };
         }
       );
       default = { };
@@ -1326,6 +1331,8 @@ in
             [
               "-virtfs local,path=${share.source},security_model=none,mount_tag=${tag}${
                 lib.optionalString (!share.writable) ",readonly=on"
+              }${
+                lib.optionalString (share.virtfsExtraOpts != [ ]) ("," + concatStringsSep "," share.virtfsExtraOpts)
               }"
             ]
         ) cfg.sharedDirectories
